@@ -64,7 +64,7 @@ INERT ON THIS CATALOGUE (not run, no calls spent)
   naming.scheme=verb_noun: produced a catalogue identical to the control
   schema.nesting=flat: produced a catalogue identical to the control
 
-40 items · 5 repeats · 2,800 trials (2,800 live model calls) · MDE ≤16.2pp (worst arm) · stochastic
+40 items · 5 repeats · 2,800 trials (2,800 answered by the mock, no model called) · MDE ≤16.2pp (worst arm) · seeded
 ```
 
 > ### Read this before you read that table
@@ -112,7 +112,7 @@ TOP CONFUSIONS (control arm)
   lookup_customer         → get_customer              2.5%
   search_customer         → lookup_customer           2.5%
 
-40 items · 3 repeats · 360 trials (360 replayed from cassette) · MDE ≤18.2pp (worst arm) · stochastic
+40 items · 3 repeats · 360 trials (360 replayed from cassette) · MDE ≤18.2pp (worst arm) · seeded
 ```
 
 That cassette is labelled `_provenance: synthetic` in the file itself, because it was

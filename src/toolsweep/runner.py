@@ -34,6 +34,7 @@ from .catalogue import Catalogue
 from .factors import FactorContext, parse_specs
 from .factors.base import Factor
 from .providers.base import Provider, Request, Response
+from .providers.mock import MockProvider
 from .score import (
     ArmMetrics,
     ItemScore,
@@ -103,6 +104,7 @@ class SweepResult:
     determinism: str = "stochastic"
     totals: dict[str, int] = field(default_factory=dict)
     paths: cxs.RunPaths | None = None
+    provider: str = ""
     repeats: int = 0
     #: Trials a complete arm has: items times repeats.
     trials_per_arm: int = 0
@@ -110,6 +112,16 @@ class SweepResult:
     @property
     def control_metrics(self) -> ArmMetrics:
         return self.metrics[CONTROL_ARM_ID]
+
+    @property
+    def mock_trials(self) -> int:
+        """Fresh answers that came from the mock, which is a program and not a model."""
+        fresh = self.calls_made - self.replayed_trials
+        return fresh if self.provider == MockProvider.name else 0
+
+    @property
+    def live_model_calls(self) -> int:
+        return self.calls_made - self.replayed_trials - self.mock_trials
 
     @property
     def inert_arms(self) -> tuple[Arm, ...]:
@@ -345,12 +357,12 @@ def run(
                         response = provider.complete(request)
                         cache.put(key, response)
                         calls_made += 1
-                        # A cassette answers without touching a model. Counting a replay
-                        # as a model call would report a run as costing something it did
+                        # A cassette and the mock answer without touching a model. Counting
+                        # either as a model call would report a run as costing something it did
                         # not, and would make the manifest's totals a fiction.
                         if response.cached:
                             replayed += 1
-                        else:
+                        elif descriptor.provider != MockProvider.name:
                             totals["model_calls"] += 1
                     else:
                         response = cached
@@ -430,6 +442,7 @@ def run(
         determinism=determinism,
         totals=totals,
         paths=paths,
+        provider=descriptor.provider,
         repeats=config.repeats,
         trials_per_arm=len(config.suite) * config.repeats,
     )

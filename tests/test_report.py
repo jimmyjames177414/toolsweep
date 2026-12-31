@@ -8,6 +8,7 @@ import pytest
 
 from toolsweep.cache import ResponseCache
 from toolsweep.providers import MockConfig, MockProvider
+from toolsweep.providers.base import ModelDescriptor
 from toolsweep.report import (
     format_factor_list,
     render_confusion,
@@ -160,7 +161,34 @@ def test_json_report_states_n_beside_the_numbers(result):
 def test_json_report_separates_replays_from_live_model_calls(result):
     trials = report_json(result)["trials"]
     assert trials["replayed_from_cassette"] == 0
-    assert trials["live_model_calls"] > 0
+    assert trials["live_model_calls"] == 0
+    assert trials["answered_by_mock"] == result.calls_made > 0
+
+
+def test_a_mock_run_does_not_claim_model_calls(result):
+    footer = next(line for line in render_table(result).splitlines() if "MDE" in line)
+    assert f"{result.calls_made:,} answered by the mock, no model called" in footer
+    assert "live model calls" not in footer
+    assert footer.endswith("seeded")
+    assert result.totals["model_calls"] == 0
+
+
+def test_a_run_against_a_model_counts_its_live_calls(crm_catalogue, crm_suite, tmp_path):
+    class Model(MockProvider):
+        @property
+        def descriptor(self):
+            return ModelDescriptor(provider="openai-compatible", model="m")
+
+    config = SweepConfig(
+        catalogue=crm_catalogue,
+        suite=crm_suite,
+        factor_specs=("naming.synonyms",),
+        repeats=1,
+        resamples=100,
+    )
+    live = run(config, Model(), ResponseCache(enabled=False), out_dir=tmp_path)
+    assert "(80 live model calls)" in render_table(live)
+    assert live.totals["model_calls"] == 80
 
 
 # --------------------------------------------------------------------------------------

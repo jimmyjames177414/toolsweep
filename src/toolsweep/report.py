@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from .providers.mock import MockProvider
 from .runner import CONTROL_ARM_ID, Arm, SweepResult
 from .score import ArmMetrics
 from .stats import Effect
@@ -127,17 +128,20 @@ def _footer(result: SweepResult) -> str:
     mde_text = "n/a" if result.mde == float("inf") else f"≤{result.mde * 100:.1f}pp (worst arm)"
 
     # Only non-zero components, and replays are never called model calls.
-    parts = [(result.calls_made - result.replayed_trials, "live model calls")]
-    parts += [
+    parts = [
+        (result.live_model_calls, "live model calls"),
+        (result.mock_trials, "answered by the mock, no model called"),
         (result.replayed_trials, "replayed from cassette"),
         (result.cache_hits, "from cache"),
         (result.resumed_trials, "resumed"),
     ]
     breakdown = ", ".join(f"{count:,} {label}" for count, label in parts if count)
+    # The mock's answers differ between repeats, as a model's would, but they are seeded.
+    determinism = "seeded" if result.provider == MockProvider.name else result.determinism
     return (
         f"{control.n_items} items · {result.repeats} repeats"
         f" · {trials:,} trials ({breakdown or 'nothing run'})"
-        f" · MDE {mde_text} · {result.determinism}"
+        f" · MDE {mde_text} · {determinism}"
     )
 
 
@@ -214,7 +218,8 @@ def report_json(result: SweepResult) -> dict[str, Any]:
         "totals": dict(result.totals),
         "cache": {"hits": result.cache_hits, "new_calls": result.calls_made},
         "trials": {
-            "live_model_calls": result.calls_made - result.replayed_trials,
+            "live_model_calls": result.live_model_calls,
+            "answered_by_mock": result.mock_trials,
             "replayed_from_cassette": result.replayed_trials,
             "from_cache": result.cache_hits,
             "resumed": result.resumed_trials,
