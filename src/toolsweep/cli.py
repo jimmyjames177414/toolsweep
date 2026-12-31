@@ -3,7 +3,7 @@
     toolsweep sweep <catalogue> <suite> [--factors ...] [--provider ...] ...
     toolsweep report <run-dir>
     toolsweep confusion <run-dir>
-    toolsweep factors
+    toolsweep factors [<catalogue> <suite>]
 
 Built on ``argparse`` so the package keeps zero runtime dependencies.
 
@@ -40,7 +40,7 @@ from .providers import (
 )
 from .runner import SweepConfig, plan, run
 from .score import ItemScore, ToolCall, confusion_counts, score_call
-from .suite import Suite, SuiteError
+from .suite import Suite, SuiteError, validate_against
 from .suite import load_file as load_suite
 
 DEFAULT_OUT = Path("results")
@@ -129,6 +129,9 @@ def _parser() -> argparse.ArgumentParser:
 
     fac = sub.add_parser("factors", help="list available factors and their levels")
     fac.add_argument("catalogue", type=Path, nargs="?", default=None)
+    fac.add_argument(
+        "suite", type=Path, nargs="?", default=None, help="task suite JSONL; sets catalogue.size"
+    )
     fac.add_argument("--format", choices=FORMATS, default=None)
     fac.set_defaults(handler=_cmd_factors)
 
@@ -304,8 +307,16 @@ def _cmd_factors(args: argparse.Namespace) -> int:
 
         catalogue = Catalogue(tools=tuple(Tool(name=f"example_tool_{i}") for i in range(10)))
 
-    ctx = FactorContext(catalogue=catalogue)
+    pinned: frozenset[str] = frozenset()
+    if args.suite is not None:
+        suite = load_suite(args.suite)
+        validate_against(suite, catalogue)
+        pinned = suite.expected_tools
+    ctx = FactorContext(catalogue=catalogue, pinned_tools=pinned)
     levels = {fid: build(fid, ctx).levels for fid in FACTOR_IDS}
+    if args.suite is None:
+        # The sizes start at the number of tools the suite needs, so there are none to name.
+        levels["catalogue.size"] = ("full", "n=... (depends on your suite: add it to the command)")
     print(report.format_factor_list(SUMMARIES, levels))
     return 0
 

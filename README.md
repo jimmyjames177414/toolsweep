@@ -176,7 +176,7 @@ JSONL:
 ## Which decisions it varies
 
 Eight factors, each a pure, deterministic function `Catalogue -> Catalogue`. Run
-`toolsweep factors` to see the levels for your own catalogue.
+`toolsweep factors tools.json suite.jsonl` to see the levels for your own catalogue and suite.
 
 | Factor | What it varies |
 |---|---|

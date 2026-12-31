@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,17 @@ def test_factors_against_a_real_catalogue_shows_derived_levels(capsys):
     assert main(["factors", CATALOGUE]) == 0
     out = capsys.readouterr().out
     assert "catalogue.size" in out and "full" in out
+    assert "depends on your suite" in out
+    assert "n=1," not in out, "a size the sweep would not use"
+
+
+def test_factors_with_the_suite_names_the_sizes_the_sweep_uses(capsys):
+    assert main(["sweep", CATALOGUE, SUITE, "--dry-run", "--no-cache"]) == 0
+    swept = re.findall(r"catalogue\.size=(n=\d+)", capsys.readouterr().out)
+    assert swept
+
+    assert main(["factors", CATALOGUE, SUITE]) == 0
+    assert f"levels: full, {', '.join(swept)}\n" in capsys.readouterr().out
 
 
 # --------------------------------------------------------------------------------------
