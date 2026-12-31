@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A run cut off by `--max-calls` no longer reports an effect for an arm it did not finish. It
+  compared the first items of that arm with the control over all of them. Cut-off arms, and arms
+  that were never reached, are listed with how many trials they ran.
+- The MDE is `n/a`, not 0.0pp, when the paired differences do not vary, for example when every
+  answer is right.
+- A run with the mock says that the mock answered, not "live model calls", and that it is seeded.
+  `report.json` has `trials.answered_by_mock`.
+- `toolsweep factors` takes the suite as a second argument and lists the `catalogue.size` levels
+  the sweep uses. Without it, it says that they depend on the suite.
+- When the model's address stops answering, the error names the run folder and the
+  `--experiment-id` to go on with.
+- The sweep is called what it is: one factor at a time, not factorial.
+
 ## [0.1.0] - 2026-09-02
 
 First release. A controlled, factorial sweep over tool-schema variables, with a mandatory
