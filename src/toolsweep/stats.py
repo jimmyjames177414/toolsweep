@@ -1,4 +1,4 @@
-"""Paired statistics for factorial sweeps.
+"""Paired statistics for one-factor-at-a-time sweeps.
 
 The rules here are the portfolio's, not this project's, and they are binding:
 

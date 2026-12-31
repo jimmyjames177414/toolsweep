@@ -1,6 +1,6 @@
 """The statistical contract: control arm, paired interval, Holm, MDE.
 
-These are the rules that separate a factorial sweep from a table of vibes, so they get
+These are the rules that separate a controlled sweep from a table of vibes, so they get
 tested as rules rather than as implementation details.
 """
 
