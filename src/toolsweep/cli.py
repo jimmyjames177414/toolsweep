@@ -76,7 +76,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"toolsweep {__version__}")
     sub = parser.add_subparsers(dest="command")
 
-    sweep = sub.add_parser("sweep", help="change one schema decision at a time and measure each one")
+    sweep = sub.add_parser(
+        "sweep", help="change one schema decision at a time and measure each one"
+    )
     sweep.add_argument("catalogue", type=Path, help="tool catalogue JSON")
     sweep.add_argument("suite", type=Path, help="task suite JSONL")
     sweep.add_argument(

@@ -35,6 +35,7 @@ from .factors import FactorContext, parse_specs
 from .factors.base import Factor
 from .providers.base import Provider, Request, Response
 from .providers.mock import MockProvider
+from .providers.openai_compatible import ProviderError
 from .score import (
     ArmMetrics,
     ItemScore,
@@ -354,7 +355,14 @@ def run(
                         if config.max_calls is not None and calls_made >= config.max_calls:
                             truncated = True
                             break
-                        response = provider.complete(request)
+                        try:
+                            response = provider.complete(request)
+                        except ProviderError as exc:
+                            raise ProviderError(
+                                f"{exc}\n{calls_made + resumed:,} trials are kept in "
+                                f"{paths.root}\nTo go on from there, run the same command with "
+                                f"--out {out_dir} --experiment-id {exp_id}"
+                            ) from exc
                         cache.put(key, response)
                         calls_made += 1
                         # A cassette and the mock answer without touching a model. Counting

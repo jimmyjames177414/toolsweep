@@ -6,7 +6,7 @@ import pytest
 
 from toolsweep import cxs
 from toolsweep.cache import ResponseCache
-from toolsweep.providers import MockConfig, MockProvider
+from toolsweep.providers import MockConfig, MockProvider, ProviderError
 from toolsweep.runner import (
     CONTROL_ARM_ID,
     SweepConfig,
@@ -236,6 +236,37 @@ def test_a_resumed_run_makes_no_new_calls(crm_catalogue, crm_suite, tmp_path):
     assert second.calls_made == 0
     assert second.resumed_trials == first.calls_made
     assert second.metrics[CONTROL_ARM_ID].accuracy == first.metrics[CONTROL_ARM_ID].accuracy
+
+
+def test_a_model_that_stops_answering_names_the_run_to_go_on_with(
+    crm_catalogue, crm_suite, tmp_path
+):
+    class Dies(MockProvider):
+        left = 5
+
+        def complete(self, request):
+            if self.left == 0:
+                raise ProviderError("http://localhost:1/v1: request failed after retries")
+            self.left -= 1
+            return super().complete(request)
+
+    config = make_config(crm_catalogue, crm_suite)
+    with pytest.raises(ProviderError, match="request failed after retries") as stopped:
+        run(config, Dies(), ResponseCache(enabled=False), out_dir=tmp_path)
+
+    (folder,) = tmp_path.iterdir()
+    assert f"5 trials are kept in {folder}" in str(stopped.value)
+    assert f"--out {tmp_path} --experiment-id {folder.name}" in str(stopped.value)
+
+    resumed = run(
+        config,
+        make_provider(crm_suite),
+        ResponseCache(enabled=False),
+        out_dir=tmp_path,
+        experiment_id=folder.name,
+    )
+    assert resumed.resumed_trials == 5
+    assert not resumed.cut_off_arms
 
 
 def test_resume_reproduces_the_same_effects(crm_catalogue, crm_suite, tmp_path):
