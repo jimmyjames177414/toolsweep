@@ -28,10 +28,8 @@ HEADER = (
 def render_table(result: SweepResult) -> str:
     """The headline table. Every number computed at runtime; nothing is hardcoded."""
     lines = [HEADER, "-" * len(HEADER)]
-    control = result.metrics[CONTROL_ARM_ID]
-    lines.append(
-        f"{'control':<26}{'as-authored':<20}{_pct(control.accuracy):>10}{'-':>16}{'-':>20}{'-':>10}"
-    )
+    accuracy = _control_accuracy(result)
+    lines.append(f"{'control':<26}{'as-authored':<20}{accuracy:>10}{'-':>16}{'-':>20}{'-':>10}")
 
     by_id = {e.label: e for e in result.effects}
     for arm in result.arms:
@@ -42,13 +40,14 @@ def render_table(result: SweepResult) -> str:
             continue
         lines.append(_effect_row(arm, result.metrics[arm.id], effect))
 
+    lines.extend(_cut_off_block(result))
     lines.extend(_confusion_block(result))
     lines.extend(_inert_block(result))
     lines.extend(_unavailable_block(result))
     lines.append("")
     lines.append(_footer(result))
     if result.truncated:
-        lines.append("RUN TRUNCATED by --max-calls: the numbers above cover part of the grid.")
+        lines.append("RUN TRUNCATED by --max-calls: only the arms in the table are complete.")
     return "\n".join(lines)
 
 
@@ -60,6 +59,30 @@ def _effect_row(arm: Arm, metrics: ArmMetrics, effect: Effect) -> str:
         f"{arm.factor_id:<26}{arm.level:<20}{_pct(metrics.accuracy):>10}"
         f"{effect.delta_pp:>+14.1f}pp{ci:>20}{p:>10}"
     )
+
+
+def _control_accuracy(result: SweepResult) -> str:
+    """The control's accuracy, or a dash when it was cut off and covers part of the suite."""
+    if any(arm.is_control for arm in result.cut_off_arms):
+        return "-"
+    return _pct(result.metrics[CONTROL_ARM_ID].accuracy)
+
+
+def _cut_off_lines(result: SweepResult) -> list[str]:
+    return [
+        f"{arm.id}: {result.metrics[arm.id].n_trials:,} of {result.trials_per_arm:,} trials run"
+        for arm in result.cut_off_arms
+    ]
+
+
+def _cut_off_block(result: SweepResult) -> list[str]:
+    if not result.cut_off_arms:
+        return []
+    return [
+        "",
+        "CUT OFF BY --max-calls (not complete, so no effect is reported)",
+        *(f"  {line}" for line in _cut_off_lines(result)),
+    ]
 
 
 def _confusion_block(result: SweepResult) -> list[str]:
@@ -112,7 +135,7 @@ def _footer(result: SweepResult) -> str:
     ]
     breakdown = ", ".join(f"{count:,} {label}" for count, label in parts if count)
     return (
-        f"{control.n_items} items · {result.effects[0].repeats if result.effects else 0} repeats"
+        f"{control.n_items} items · {result.repeats} repeats"
         f" · {trials:,} trials ({breakdown or 'nothing run'})"
         f" · MDE ≤{mde_text} (worst arm) · {result.determinism}"
     )
@@ -160,7 +183,7 @@ def report_json(result: SweepResult) -> dict[str, Any]:
         "determinism": result.determinism,
         "truncated": result.truncated,
         "n_items": control.n_items,
-        "repeats": result.effects[0].repeats if result.effects else 0,
+        "repeats": result.repeats,
         "mde": None if result.mde == float("inf") else result.mde,
         "control": _metrics_json(control),
         "arms": [
@@ -169,8 +192,11 @@ def report_json(result: SweepResult) -> dict[str, Any]:
                 "factor": arm.factor_id,
                 "level": arm.level,
                 "inert": arm.inert,
+                "cut_off": arm in result.cut_off_arms,
                 "description": arm.description,
-                "metrics": None if arm.inert else _metrics_json(result.metrics[arm.id]),
+                "metrics": _metrics_json(result.metrics[arm.id])
+                if result.metrics[arm.id].n_trials
+                else None,
                 "effect": _effect_json(result, arm.id),
             }
             for arm in result.arms
@@ -233,8 +259,7 @@ def render_markdown(result: SweepResult, *, command: str = "") -> str:
     lines = [
         f"# toolsweep run `{result.experiment_id}`",
         "",
-        f"- **{control.n_items} items**, "
-        f"**{result.effects[0].repeats if result.effects else 0} repeats**",
+        f"- **{control.n_items} items**, **{result.repeats} repeats**",
         f"- determinism: `{result.determinism}`",
         f"- MDE: {'n/a' if result.mde == float('inf') else f'{result.mde * 100:.1f}pp'}",
     ]
@@ -246,7 +271,7 @@ def render_markdown(result: SweepResult, *, command: str = "") -> str:
         "",
         "| factor | level | accuracy | Δ vs control | 95% CI | p (raw) | p (Holm) |",
         "| --- | --- | ---: | ---: | :---: | ---: | ---: |",
-        f"| control | as-authored | {_pct(control.accuracy)} | - | - | - | - |",
+        f"| control | as-authored | {_control_accuracy(result)} | - | - | - | - |",
     ]
 
     by_id = {e.label: e for e in result.effects}
@@ -262,6 +287,10 @@ def render_markdown(result: SweepResult, *, command: str = "") -> str:
             f"| {effect.delta_pp:+.1f}pp | [{lo:+.1f}, {hi:+.1f}] "
             f"| {effect.p_value:.3f} | {effect.p_holm:.3f} |"
         )
+
+    if result.cut_off_arms:
+        lines += ["", "## Cut off by --max-calls", ""]
+        lines += [f"- {line}, so no effect is reported." for line in _cut_off_lines(result)]
 
     if result.inert_arms:
         lines += ["", "## Inert on this catalogue", ""]

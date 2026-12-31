@@ -102,6 +102,9 @@ class SweepResult:
     determinism: str = "stochastic"
     totals: dict[str, int] = field(default_factory=dict)
     paths: cxs.RunPaths | None = None
+    repeats: int = 0
+    #: Trials a complete arm has: items times repeats.
+    trials_per_arm: int = 0
 
     @property
     def control_metrics(self) -> ArmMetrics:
@@ -110,6 +113,15 @@ class SweepResult:
     @property
     def inert_arms(self) -> tuple[Arm, ...]:
         return tuple(a for a in self.arms if a.inert)
+
+    @property
+    def cut_off_arms(self) -> tuple[Arm, ...]:
+        """Arms that ``--max-calls`` stopped before their last trial, or never reached."""
+        return tuple(
+            a
+            for a in self.arms
+            if not a.inert and self.metrics[a.id].n_trials < self.trials_per_arm
+        )
 
 
 # --------------------------------------------------------------------------------------
@@ -417,6 +429,8 @@ def run(
         determinism=determinism,
         totals=totals,
         paths=paths,
+        repeats=config.repeats,
+        trials_per_arm=len(config.suite) * config.repeats,
     )
 
     cxs.write_json(
@@ -448,14 +462,17 @@ def run(
 def _effects(
     config: SweepConfig, arms: Sequence[Arm], scores: Mapping[str, Sequence[ItemScore]]
 ) -> tuple[tuple[Effect, ...], float]:
-    control = per_item_accuracy(scores[CONTROL_ARM_ID])
-    if not control:
+    # Suites are usually ordered by topic, so the part of an arm that ran before
+    # --max-calls is not a sample of the rest. An arm that is not complete has no effect.
+    complete = len(config.suite) * config.repeats
+    if len(scores[CONTROL_ARM_ID]) < complete:
         return (), float("inf")
+    control = per_item_accuracy(scores[CONTROL_ARM_ID])
 
     computed: list[Effect] = []
     worst_mde = 0.0
     for arm in arms:
-        if arm.is_control or arm.inert or not scores[arm.id]:
+        if arm.is_control or arm.inert or len(scores[arm.id]) < complete:
             continue
         arm_accuracy = per_item_accuracy(scores[arm.id])
         effect = compute_effect(
@@ -471,7 +488,7 @@ def _effects(
         _, diffs = paired_differences(arm_accuracy, control)
         worst_mde = max(worst_mde, mde(diffs, confidence=config.confidence))
 
-    return apply_holm(computed), worst_mde
+    return apply_holm(computed), worst_mde if computed else float("inf")
 
 
 def _existing_trials(paths: cxs.RunPaths) -> dict[tuple[str, str, int], Response]:

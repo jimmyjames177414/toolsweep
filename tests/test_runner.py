@@ -165,6 +165,59 @@ def test_a_truncated_run_still_renders_and_says_so(crm_catalogue, crm_suite, tmp
     assert "RUN TRUNCATED" in render_table(result)
 
 
+def test_an_arm_that_was_cut_off_reports_no_effect(crm_catalogue, crm_suite, tmp_path):
+    """The first items of a suite are not a sample of all of them.
+
+    The control and one arm finish, the next stops half-way, the rest is never reached.
+    """
+    from toolsweep.report import render_markdown, render_table, report_json
+
+    n = len(crm_suite)
+    config = make_config(
+        crm_catalogue,
+        crm_suite,
+        factor_specs=("naming.synonyms", "naming.scheme"),
+        repeats=1,
+        max_calls=2 * n + n // 2,
+    )
+    full = make_config(
+        crm_catalogue, crm_suite, factor_specs=("naming.synonyms", "naming.scheme"), repeats=1
+    )
+    provider = make_provider(crm_suite)
+    cut = run(config, provider, ResponseCache(enabled=False), out_dir=tmp_path / "cut")
+    whole = run(full, provider, ResponseCache(enabled=False), out_dir=tmp_path / "whole")
+
+    assert len(cut.effects) == 1
+    assert cut.effects[0].delta == whole.effects[0].delta
+    assert cut.effects[0].n_items == n
+
+    half, *unreached = cut.cut_off_arms
+    assert unreached
+    table = render_table(cut)
+    assert f"{half.id}: {n // 2} of {n} trials run" in table
+    for arm in unreached:
+        assert f"{arm.id}: 0 of {n} trials run" in table
+        assert f"{arm.id}: 0 of {n} trials run" in render_markdown(cut)
+    by_id = {a["id"]: a for a in report_json(cut)["arms"]}
+    assert by_id[half.id]["cut_off"] and by_id[half.id]["effect"] is None
+    assert by_id[unreached[0].id]["metrics"] is None
+    assert not whole.cut_off_arms
+
+
+def test_a_control_that_was_cut_off_reports_no_accuracy(crm_catalogue, crm_suite, tmp_path):
+    from toolsweep.report import render_table
+
+    config = make_config(crm_catalogue, crm_suite, max_calls=10)
+    result = run(config, make_provider(crm_suite), ResponseCache(enabled=False), out_dir=tmp_path)
+    assert result.effects == ()
+    assert result.mde == float("inf")
+    table = render_table(result)
+    row = next(line for line in table.splitlines() if line.startswith("control "))
+    assert "%" not in row
+    assert "2 repeats" in table
+    assert f"control: 10 of {2 * len(crm_suite)} trials run" in table
+
+
 def test_a_resumed_run_makes_no_new_calls(crm_catalogue, crm_suite, tmp_path):
     """trials.jsonl is append-only, so a rerun re-scores rather than re-calling."""
     config = make_config(crm_catalogue, crm_suite, factor_specs=("naming.synonyms",))

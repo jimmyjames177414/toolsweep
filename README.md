@@ -160,7 +160,9 @@ toolsweep sweep tools.json suite.jsonl \
 ```
 
 `--dry-run` prints the exact number of model calls before you spend anything, `--max-calls`
-is a hard stop, and responses are cached on disk so a re-run costs nothing.
+is a hard stop, and responses are cached on disk so a re-run costs nothing. An arm that
+`--max-calls` cut off is listed as cut off, without an effect: the items it reached are not a
+fair sample of the ones it did not.
 
 Your catalogue can be MCP `tools/list`, OpenAI tools, Anthropic tools, or raw JSON Schema.
 The format is detected, and refused rather than guessed if it is ambiguous. Your suite is
