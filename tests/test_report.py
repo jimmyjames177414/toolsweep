@@ -17,6 +17,7 @@ from toolsweep.report import (
     top_confusions,
 )
 from toolsweep.runner import CONTROL_ARM_ID, SweepConfig, run
+from toolsweep.suite import Suite
 
 CI_PATTERN = re.compile(r"\[\s*[-+]\d+\.\d+,\s*[-+]\d+\.\d+\]")
 
@@ -84,6 +85,25 @@ def test_markdown_distinguishes_a_null_result_from_an_underpowered_one(result):
 
 def test_markdown_states_that_results_do_not_transfer(result):
     assert "do not transfer" in render_markdown(result)
+
+
+def test_a_run_with_every_answer_right_claims_no_mde(crm_catalogue, crm_suite, tmp_path):
+    """Easy items, all right in both arms: the run cannot say how small a gap it would see."""
+    easy = Suite(items=tuple(i for i in crm_suite.items if i.expected_tool == "create_task"))
+    config = SweepConfig(
+        catalogue=crm_catalogue, suite=easy, factor_specs=("naming.synonyms",), repeats=1
+    )
+    provider = MockProvider(config=MockConfig(confusion_rate=0.0))
+    perfect = run(config, provider, ResponseCache(enabled=False), out_dir=tmp_path)
+    assert perfect.effects[0].arm_mean == perfect.effects[0].control_mean == 1.0
+    assert "MDE n/a" in render_table(perfect)
+    assert "MDE: n/a" in render_markdown(perfect)
+    assert report_json(perfect)["mde"] is None
+
+
+def test_an_arm_without_spread_does_not_hide_the_mde_of_the_others(result):
+    assert any(e.ci_low == e.ci_high for e in result.effects), "fixture problem"
+    assert "MDE ≤" in render_table(result)
 
 
 # --------------------------------------------------------------------------------------

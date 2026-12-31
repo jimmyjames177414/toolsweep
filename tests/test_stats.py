@@ -193,9 +193,10 @@ def test_mde_shrinks_as_n_grows():
     assert large < small
 
 
-def test_mde_is_zero_when_every_item_moved_identically():
-    """Zero variance means any nonzero effect is detectable; that is not infinity."""
-    assert mde([0.25] * 10) == 0.0
+def test_mde_is_not_zero_when_every_item_moved_identically():
+    """No spread means nothing to estimate from, not that any effect would be seen."""
+    assert mde([0.0] * 20) == float("inf")
+    assert mde([2 / 3 - 1 / 3, 1 - 2 / 3] * 5) == float("inf"), "equal but for float rounding"
 
 
 def test_mde_is_infinite_below_two_items():

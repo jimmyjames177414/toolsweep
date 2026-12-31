@@ -167,13 +167,15 @@ def mde(diffs: Sequence[float], *, confidence: float = 0.95) -> float:
     Reported so a null result is interpretable: an effect smaller than this would not have
     been detected, whatever the truth. Uses the observed standard deviation of the paired
     differences, so it describes the run that actually happened rather than an assumed one.
+
+    Infinite, shown as "n/a", when every difference is the same: with no spread there is
+    nothing to estimate from. An easy suite that every arm answers perfectly looks like this,
+    and it has not shown that small effects would be seen.
     """
     n = len(diffs)
-    if n < 2:
+    if n < 2 or math.isclose(min(diffs), max(diffs), abs_tol=1e-9):
         return float("inf")
     sd = _stdev(diffs)
-    if sd == 0.0:
-        return 0.0
     z = Z_ALPHA if confidence == 0.95 else _z_two_sided(confidence)
     return (z + Z_POWER) * sd / math.sqrt(n)
 

@@ -124,7 +124,7 @@ def _footer(result: SweepResult) -> str:
     trials = result.calls_made + result.cache_hits + result.resumed_trials
     # The worst arm's MDE, not the best: a single figure quoted next to a table of arms
     # has to be the one that does not overstate what the run could have detected.
-    mde_text = "n/a" if result.mde == float("inf") else f"{result.mde * 100:.1f}pp"
+    mde_text = "n/a" if result.mde == float("inf") else f"≤{result.mde * 100:.1f}pp (worst arm)"
 
     # Only non-zero components, and replays are never called model calls.
     parts = [(result.calls_made - result.replayed_trials, "live model calls")]
@@ -137,7 +137,7 @@ def _footer(result: SweepResult) -> str:
     return (
         f"{control.n_items} items · {result.repeats} repeats"
         f" · {trials:,} trials ({breakdown or 'nothing run'})"
-        f" · MDE ≤{mde_text} (worst arm) · {result.determinism}"
+        f" · MDE {mde_text} · {result.determinism}"
     )
 
 

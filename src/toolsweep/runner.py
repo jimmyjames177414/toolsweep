@@ -20,6 +20,7 @@ Three things this module refuses to do:
 from __future__ import annotations
 
 import json
+import math
 import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -470,7 +471,7 @@ def _effects(
     control = per_item_accuracy(scores[CONTROL_ARM_ID])
 
     computed: list[Effect] = []
-    worst_mde = 0.0
+    mdes: list[float] = []
     for arm in arms:
         if arm.is_control or arm.inert or len(scores[arm.id]) < complete:
             continue
@@ -486,9 +487,10 @@ def _effects(
         )
         computed.append(effect)
         _, diffs = paired_differences(arm_accuracy, control)
-        worst_mde = max(worst_mde, mde(diffs, confidence=config.confidence))
+        mdes.append(mde(diffs, confidence=config.confidence))
 
-    return apply_holm(computed), worst_mde if computed else float("inf")
+    # The worst of the arms that have one: an arm with no spread has no MDE to compare.
+    return apply_holm(computed), max((m for m in mdes if math.isfinite(m)), default=math.inf)
 
 
 def _existing_trials(paths: cxs.RunPaths) -> dict[tuple[str, str, int], Response]:

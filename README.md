@@ -215,7 +215,9 @@ They are not optional:
    resampled.
 4. N beside every number. `n_items` and `repeats`, on every row.
 5. An MDE, so a null result is interpretable. Below it, this run could not have detected an
-   effect either way, which is not the same as there being none.
+   effect either way, which is not the same as there being none. It is estimated from how much
+   the items differ, so it says `n/a` when they do not differ at all, for example when every
+   answer in every arm is right.
 6. Holm-corrected p-values alongside the raw ones, labelled.
 7. Never a rounded-away CI. `+20.0pp [+8.5, +31.0]`, not `+20.0pp`.
 
