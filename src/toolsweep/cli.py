@@ -283,20 +283,30 @@ def _cmd_confusion(args: argparse.Namespace) -> int:
         print(f"toolsweep: no report.json in {run_dir}", file=sys.stderr)
         return 1
     payload = json.loads(report_path.read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    # Counted, not read from a flag, so that runs saved by an older version get the note too.
+    planned = int(manifest["dataset"]["n_items"]) * int(manifest["repeats"])
+    ran = int(payload["control"]["n_trials"])
+    if not ran:
+        print("arm 'control': no trial was run")
+        return 0
+    if ran < planned:
+        print(report.cut_off_note(ran, planned))
+        print()
+
     rows = list(payload.get("confusion", []))
     if not rows:
         print("arm 'control': every trial chose the expected tool")
         return 0
 
-    total = int(payload.get("control", {}).get("n_trials", 0)) or sum(int(r["count"]) for r in rows)
     width = max(len(str(r["expected"])) for r in rows) + 2
     got_width = max(len(str(r["got"])) for r in rows) + 2
-    print(f"CONFUSION MATRIX: arm 'control' ({total} trials, names in as-authored space)")
+    print(f"CONFUSION MATRIX: arm 'control' ({ran} trials, names in as-authored space)")
     print()
     print(f"  {'expected':<{width}}{'got':<{got_width}}{'count':>7}{'share':>9}")
     for row in rows:
         count = int(row["count"])
-        share = count / total * 100 if total else 0.0
+        share = count / ran * 100
         print(f"  {row['expected']:<{width}}{row['got']:<{got_width}}{count:>7}{share:>8.1f}%")
     return 0
 

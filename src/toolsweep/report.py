@@ -87,12 +87,30 @@ def _cut_off_block(result: SweepResult) -> list[str]:
     ]
 
 
+def _control_cut_off(result: SweepResult) -> str:
+    """What to say beside the control's confusions when it did not finish, else nothing."""
+    if not any(arm.is_control for arm in result.cut_off_arms):
+        return ""
+    return cut_off_note(result.control_metrics.n_trials, result.trials_per_arm)
+
+
+def cut_off_note(n_trials: int, planned: int) -> str:
+    return (
+        f"CUT OFF: {n_trials:,} of {planned:,} control trials run. They are not a fair sample "
+        f"of the rest, so what is shown here can change."
+    )
+
+
 def _confusion_block(result: SweepResult) -> list[str]:
+    lines = ["", "TOP CONFUSIONS (control arm)"]
+    if not result.control_metrics.n_trials:
+        return [*lines, "  not known: no control trial was run"]
+    if note := _control_cut_off(result):
+        lines.append(f"  {note}")
     top = top_confusions(result.confusion, limit=5)
     if not top:
-        return ["", "TOP CONFUSIONS (control arm)", "  none: every control trial chose correctly"]
+        return [*lines, "  none: every control trial chose correctly"]
     total = sum(result.confusion.values()) or 1
-    lines = ["", "TOP CONFUSIONS (control arm)"]
     denominator = result.metrics[CONTROL_ARM_ID].n_trials or total
     for (expected, got), count in top:
         share = count / denominator
@@ -190,7 +208,10 @@ def report_json(result: SweepResult) -> dict[str, Any]:
         "n_items": control.n_items,
         "repeats": result.repeats,
         "mde": None if result.mde == float("inf") else result.mde,
-        "control": _metrics_json(control),
+        "control": {
+            **_metrics_json(control),
+            "cut_off": any(arm.is_control for arm in result.cut_off_arms),
+        },
         "arms": [
             {
                 "id": arm.id,
@@ -316,6 +337,7 @@ def render_markdown(result: SweepResult, *, command: str = "") -> str:
             "",
             "## Top confusions (control arm)",
             "",
+            *([note, ""] if (note := _control_cut_off(result)) else []),
             "| expected | got | count |",
             "| --- | --- | ---: |",
         ]
