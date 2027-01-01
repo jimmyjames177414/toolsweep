@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import shlex
+
 import pytest
 
 from toolsweep import cxs
 from toolsweep.cache import ResponseCache
-from toolsweep.providers import MockConfig, MockProvider
+from toolsweep.providers import MockConfig, MockProvider, ProviderError
 from toolsweep.runner import (
     CONTROL_ARM_ID,
     SweepConfig,
+    _quoted,
     build_arms,
     plan,
     run,
@@ -165,6 +168,92 @@ def test_a_truncated_run_still_renders_and_says_so(crm_catalogue, crm_suite, tmp
     assert "RUN TRUNCATED" in render_table(result)
 
 
+def test_an_arm_that_was_cut_off_reports_no_effect(crm_catalogue, crm_suite, tmp_path):
+    """The first items of a suite are not a sample of all of them.
+
+    The control and one arm finish, the next stops half-way, the rest is never reached.
+    """
+    from toolsweep.report import render_markdown, render_table, report_json
+
+    n = len(crm_suite)
+    config = make_config(
+        crm_catalogue,
+        crm_suite,
+        factor_specs=("naming.synonyms", "naming.scheme"),
+        repeats=1,
+        max_calls=2 * n + n // 2,
+    )
+    full = make_config(
+        crm_catalogue, crm_suite, factor_specs=("naming.synonyms", "naming.scheme"), repeats=1
+    )
+    provider = make_provider(crm_suite)
+    cut = run(config, provider, ResponseCache(enabled=False), out_dir=tmp_path / "cut")
+    whole = run(full, provider, ResponseCache(enabled=False), out_dir=tmp_path / "whole")
+
+    assert len(cut.effects) == 1
+    assert cut.effects[0].delta == whole.effects[0].delta
+    assert cut.effects[0].n_items == n
+
+    half, *unreached = cut.cut_off_arms
+    assert unreached
+    table = render_table(cut)
+    assert f"{half.id}: {n // 2} of {n} trials run" in table
+    for arm in unreached:
+        assert f"{arm.id}: 0 of {n} trials run" in table
+        assert f"{arm.id}: 0 of {n} trials run" in render_markdown(cut)
+    by_id = {a["id"]: a for a in report_json(cut)["arms"]}
+    assert by_id[half.id]["cut_off"] and by_id[half.id]["effect"] is None
+    assert by_id[unreached[0].id]["metrics"] is None
+    assert not whole.cut_off_arms
+
+
+def test_a_cut_off_run_corrects_p_over_every_planned_arm(crm_catalogue, crm_suite, tmp_path):
+    """Otherwise an arm looks surer before the run is complete than after it."""
+    from toolsweep.report import render_markdown, render_table
+
+    specs = {"factor_specs": ("naming.synonyms", "naming.scheme"), "repeats": 1}
+    provider = make_provider(crm_suite)
+    cut = run(
+        make_config(crm_catalogue, crm_suite, max_calls=2 * len(crm_suite), **specs),
+        provider,
+        ResponseCache(enabled=False),
+        out_dir=tmp_path,
+    )
+    (effect,) = cut.effects
+    planned = len(cut.cut_off_arms) + 1
+    assert planned == 4
+    assert effect.p_value < 0.25, "fixture problem"
+    assert effect.p_holm == pytest.approx(planned * effect.p_value)
+    assert "p(Holm) counts each of these arms as p = 1" in render_table(cut)
+    assert "corrected across all 4 arms this run planned, not only the 1" in render_markdown(cut)
+
+    whole = run(
+        make_config(crm_catalogue, crm_suite, **specs),
+        provider,
+        ResponseCache(enabled=False),
+        out_dir=tmp_path,
+        experiment_id=cut.experiment_id,
+    )
+    assert whole.effects[0].p_value == effect.p_value
+    assert whole.effects[0].p_holm <= effect.p_holm
+    assert "corrected across every arm in this run" in render_markdown(whole)
+    assert "as p = 1" not in render_table(whole)
+
+
+def test_a_control_that_was_cut_off_reports_no_accuracy(crm_catalogue, crm_suite, tmp_path):
+    from toolsweep.report import render_table
+
+    config = make_config(crm_catalogue, crm_suite, max_calls=10)
+    result = run(config, make_provider(crm_suite), ResponseCache(enabled=False), out_dir=tmp_path)
+    assert result.effects == ()
+    assert result.mde == float("inf")
+    table = render_table(result)
+    row = next(line for line in table.splitlines() if line.startswith("control "))
+    assert "%" not in row
+    assert "2 repeats" in table
+    assert f"control: 10 of {2 * len(crm_suite)} trials run" in table
+
+
 def test_a_resumed_run_makes_no_new_calls(crm_catalogue, crm_suite, tmp_path):
     """trials.jsonl is append-only, so a rerun re-scores rather than re-calling."""
     config = make_config(crm_catalogue, crm_suite, factor_specs=("naming.synonyms",))
@@ -183,6 +272,60 @@ def test_a_resumed_run_makes_no_new_calls(crm_catalogue, crm_suite, tmp_path):
     assert second.calls_made == 0
     assert second.resumed_trials == first.calls_made
     assert second.metrics[CONTROL_ARM_ID].accuracy == first.metrics[CONTROL_ARM_ID].accuracy
+
+
+def test_a_model_that_stops_answering_names_the_run_to_go_on_with(
+    crm_catalogue, crm_suite, tmp_path
+):
+    class Dies(MockProvider):
+        left = 5
+
+        def complete(self, request):
+            if self.left == 0:
+                raise ProviderError("http://localhost:1/v1: request failed after retries")
+            self.left -= 1
+            return super().complete(request)
+
+    config = make_config(crm_catalogue, crm_suite)
+    with pytest.raises(ProviderError, match="request failed after retries") as stopped:
+        run(config, Dies(), ResponseCache(enabled=False), out_dir=tmp_path)
+
+    (folder,) = tmp_path.iterdir()
+    assert f"5 trials are kept in {folder}" in str(stopped.value)
+    assert f"--out {_quoted(str(tmp_path))} --experiment-id {folder.name}" in str(stopped.value)
+
+    resumed = run(
+        config,
+        make_provider(crm_suite),
+        ResponseCache(enabled=False),
+        out_dir=tmp_path,
+        experiment_id=folder.name,
+    )
+    assert resumed.resumed_trials == 5
+    assert not resumed.cut_off_arms
+
+
+def test_the_command_to_go_on_with_survives_a_folder_with_a_space(
+    crm_catalogue, crm_suite, tmp_path
+):
+    class Dead(MockProvider):
+        def complete(self, request):
+            raise ProviderError("no answer")
+
+    out_dir = tmp_path / "my runs"
+    config = make_config(crm_catalogue, crm_suite)
+    with pytest.raises(ProviderError) as stopped:
+        run(config, Dead(), ResponseCache(enabled=False), out_dir=out_dir, experiment_id="a b")
+    command = str(stopped.value).partition("with --out ")[2]
+    assert command in (f'"{out_dir}" --experiment-id "a b"', f"'{out_dir}' --experiment-id 'a b'")
+
+
+def test_arguments_are_quoted_for_the_shell_of_the_system():
+    assert shlex.split(_quoted("/home/o'neil/my runs", windows=False)) == ["/home/o'neil/my runs"]
+    assert _quoted("results", windows=False) == "results"
+    # Single quotes mean nothing to cmd.
+    assert _quoted(r"C:\Users\Jo Doe\out", windows=True) == r'"C:\Users\Jo Doe\out"'
+    assert _quoted("results", windows=True) == "results"
 
 
 def test_resume_reproduces_the_same_effects(crm_catalogue, crm_suite, tmp_path):

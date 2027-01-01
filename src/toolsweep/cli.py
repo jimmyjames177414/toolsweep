@@ -3,7 +3,7 @@
     toolsweep sweep <catalogue> <suite> [--factors ...] [--provider ...] ...
     toolsweep report <run-dir>
     toolsweep confusion <run-dir>
-    toolsweep factors
+    toolsweep factors [<catalogue> <suite>]
 
 Built on ``argparse`` so the package keeps zero runtime dependencies.
 
@@ -40,7 +40,7 @@ from .providers import (
 )
 from .runner import SweepConfig, plan, run
 from .score import ItemScore, ToolCall, confusion_counts, score_call
-from .suite import Suite, SuiteError
+from .suite import Suite, SuiteError, validate_against
 from .suite import load_file as load_suite
 
 DEFAULT_OUT = Path("results")
@@ -76,7 +76,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"toolsweep {__version__}")
     sub = parser.add_subparsers(dest="command")
 
-    sweep = sub.add_parser("sweep", help="run a factorial sweep")
+    sweep = sub.add_parser(
+        "sweep", help="change one schema decision at a time and measure each one"
+    )
     sweep.add_argument("catalogue", type=Path, help="tool catalogue JSON")
     sweep.add_argument("suite", type=Path, help="task suite JSONL")
     sweep.add_argument(
@@ -129,6 +131,9 @@ def _parser() -> argparse.ArgumentParser:
 
     fac = sub.add_parser("factors", help="list available factors and their levels")
     fac.add_argument("catalogue", type=Path, nargs="?", default=None)
+    fac.add_argument(
+        "suite", type=Path, nargs="?", default=None, help="task suite JSONL; sets catalogue.size"
+    )
     fac.add_argument("--format", choices=FORMATS, default=None)
     fac.set_defaults(handler=_cmd_factors)
 
@@ -278,20 +283,30 @@ def _cmd_confusion(args: argparse.Namespace) -> int:
         print(f"toolsweep: no report.json in {run_dir}", file=sys.stderr)
         return 1
     payload = json.loads(report_path.read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    # Counted, not read from a flag, so that runs saved by an older version get the note too.
+    planned = int(manifest["dataset"]["n_items"]) * int(manifest["repeats"])
+    ran = int(payload["control"]["n_trials"])
+    if not ran:
+        print("arm 'control': no trial was run")
+        return 0
+    if ran < planned:
+        print(report.cut_off_note(ran, planned))
+        print()
+
     rows = list(payload.get("confusion", []))
     if not rows:
         print("arm 'control': every trial chose the expected tool")
         return 0
 
-    total = int(payload.get("control", {}).get("n_trials", 0)) or sum(int(r["count"]) for r in rows)
     width = max(len(str(r["expected"])) for r in rows) + 2
     got_width = max(len(str(r["got"])) for r in rows) + 2
-    print(f"CONFUSION MATRIX: arm 'control' ({total} trials, names in as-authored space)")
+    print(f"CONFUSION MATRIX: arm 'control' ({ran} trials, names in as-authored space)")
     print()
     print(f"  {'expected':<{width}}{'got':<{got_width}}{'count':>7}{'share':>9}")
     for row in rows:
         count = int(row["count"])
-        share = count / total * 100 if total else 0.0
+        share = count / ran * 100
         print(f"  {row['expected']:<{width}}{row['got']:<{got_width}}{count:>7}{share:>8.1f}%")
     return 0
 
@@ -304,8 +319,16 @@ def _cmd_factors(args: argparse.Namespace) -> int:
 
         catalogue = Catalogue(tools=tuple(Tool(name=f"example_tool_{i}") for i in range(10)))
 
-    ctx = FactorContext(catalogue=catalogue)
+    pinned: frozenset[str] = frozenset()
+    if args.suite is not None:
+        suite = load_suite(args.suite)
+        validate_against(suite, catalogue)
+        pinned = suite.expected_tools
+    ctx = FactorContext(catalogue=catalogue, pinned_tools=pinned)
     levels = {fid: build(fid, ctx).levels for fid in FACTOR_IDS}
+    if args.suite is None:
+        # The sizes start at the number of tools the suite needs, so there are none to name.
+        levels["catalogue.size"] = ("full", "n=... (depends on your suite: add it to the command)")
     print(report.format_factor_list(SUMMARIES, levels))
     return 0
 

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import http.client
+import io
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -33,6 +36,17 @@ def test_factors_against_a_real_catalogue_shows_derived_levels(capsys):
     assert main(["factors", CATALOGUE]) == 0
     out = capsys.readouterr().out
     assert "catalogue.size" in out and "full" in out
+    assert "depends on your suite" in out
+    assert "n=1," not in out, "a size the sweep would not use"
+
+
+def test_factors_with_the_suite_names_the_sizes_the_sweep_uses(capsys):
+    assert main(["sweep", CATALOGUE, SUITE, "--dry-run", "--no-cache"]) == 0
+    swept = re.findall(r"catalogue\.size=(n=\d+)", capsys.readouterr().out)
+    assert swept
+
+    assert main(["factors", CATALOGUE, SUITE]) == 0
+    assert f"levels: full, {', '.join(swept)}\n" in capsys.readouterr().out
 
 
 # --------------------------------------------------------------------------------------
@@ -128,6 +142,38 @@ def test_max_calls_truncates_and_says_so(tmp_path, capsys):
     assert "RUN TRUNCATED" in capsys.readouterr().out
 
 
+def _cut_off_sweep(out_dir, max_calls):
+    """Stop inside the control arm, which has 40 trials, and return the run folder."""
+    command = ["sweep", CATALOGUE, SUITE, "--factors", "naming.synonyms", "--repeats", "1"]
+    command += ["--no-cache", "--out", str(out_dir), "--max-calls", str(max_calls)]
+    assert main(command) == 0
+    return next(out_dir.iterdir())
+
+
+def test_the_confusions_of_a_cut_off_control_carry_a_warning(tmp_path, capsys):
+    run_dir = _cut_off_sweep(tmp_path, 25)
+    warning = "CUT OFF: 25 of 40 control trials run"
+    table = capsys.readouterr().out
+    assert warning in table.partition("TOP CONFUSIONS")[2]
+
+    assert main(["confusion", str(run_dir)]) == 0
+    assert capsys.readouterr().out.startswith(warning)
+    confusions = (run_dir / "report.md").read_text(encoding="utf-8").partition("## Top conf")[2]
+    assert warning in confusions
+    payload = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+    assert payload["control"]["cut_off"] is True
+
+
+def test_a_control_that_never_ran_is_not_called_correct(tmp_path, capsys):
+    run_dir = _cut_off_sweep(tmp_path, 0)
+    table = capsys.readouterr().out
+    assert "no control trial was run" in table
+    assert "chose correctly" not in table
+
+    assert main(["confusion", str(run_dir)]) == 0
+    assert capsys.readouterr().out == "arm 'control': no trial was run\n"
+
+
 def test_the_cassette_demo_runs_offline(tmp_path, capsys):
     """No key, no network, and the numbers come from the recorded file."""
     code = main(
@@ -210,6 +256,40 @@ def test_report_json_is_valid_json_with_intervals(tmp_path, capsys):
 # --------------------------------------------------------------------------------------
 # Errors are messages and exit codes, not tracebacks
 # --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        ConnectionResetError(104, "Connection reset by peer"),
+        http.client.RemoteDisconnected("Remote end closed connection without response"),
+        http.client.IncompleteRead(b"{"),
+        TimeoutError("timed out"),
+    ],
+    ids=lambda exc: type(exc).__name__,
+)
+@pytest.mark.parametrize("while_reading", [False, True], ids=["on-open", "on-read"])
+def test_a_dropped_connection_names_the_run_folder(
+    dropped, while_reading, tmp_path, capsys, monkeypatch
+):
+    class Reply(io.BytesIO):
+        def read(self, *_):
+            raise dropped
+
+    def urlopen(*_, **__):
+        if while_reading:
+            return Reply()
+        raise dropped
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    command = ["sweep", CATALOGUE, SUITE, "--provider", "openai-compatible", "--model", "m"]
+    command += ["--base-url", "http://localhost:1/v1", "--no-cache", "--out", str(tmp_path)]
+    assert main(command) == 1
+    (folder,) = tmp_path.iterdir()
+    err = capsys.readouterr().err
+    assert "request failed after retries" in err
+    assert f"0 trials are kept in {folder}" in err
 
 
 def test_an_unknown_factor_exits_one_with_a_message(capsys):

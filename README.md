@@ -13,6 +13,10 @@
 
 </div>
 
+https://github.com/user-attachments/assets/8766da0a-667f-438e-8ae2-bcc582ec2257
+
+<p align="center"><sub>89 seconds: thirteen changes to one set of tools, one at a time. Clearer names are worth 20 points to the mock that ships here, and nothing to a small Claude. Both runs are real; the voices are computer-made.</sub></p>
+
 ---
 
 You expose `get_customer`, `find_customer`, `search_customer` and `lookup_customer`. All four
@@ -64,7 +68,7 @@ INERT ON THIS CATALOGUE (not run, no calls spent)
   naming.scheme=verb_noun: produced a catalogue identical to the control
   schema.nesting=flat: produced a catalogue identical to the control
 
-40 items · 5 repeats · 2,800 trials (2,800 live model calls) · MDE ≤16.2pp (worst arm) · stochastic
+40 items · 5 repeats · 2,800 trials (2,800 answered by the mock, no model called) · MDE ≤16.2pp (worst arm) · seeded
 ```
 
 > ### Read this before you read that table
@@ -112,7 +116,7 @@ TOP CONFUSIONS (control arm)
   lookup_customer         → get_customer              2.5%
   search_customer         → lookup_customer           2.5%
 
-40 items · 3 repeats · 360 trials (360 replayed from cassette) · MDE ≤18.2pp (worst arm) · stochastic
+40 items · 3 repeats · 360 trials (360 replayed from cassette) · MDE ≤18.2pp (worst arm) · seeded
 ```
 
 That cassette is labelled `_provenance: synthetic` in the file itself, because it was
@@ -160,7 +164,10 @@ toolsweep sweep tools.json suite.jsonl \
 ```
 
 `--dry-run` prints the exact number of model calls before you spend anything, `--max-calls`
-is a hard stop, and responses are cached on disk so a re-run costs nothing.
+is a hard stop, and responses are cached on disk so a re-run costs nothing. An arm that
+`--max-calls` cut off is listed as cut off, without an effect: the items it reached are not a
+fair sample of the ones it did not. `p(Holm)` still counts it, as p = 1, so the arms that did
+finish do not look surer than they will once the run is complete.
 
 Your catalogue can be MCP `tools/list`, OpenAI tools, Anthropic tools, or raw JSON Schema.
 The format is detected, and refused rather than guessed if it is ambiguous. Your suite is
@@ -174,7 +181,7 @@ JSONL:
 ## Which decisions it varies
 
 Eight factors, each a pure, deterministic function `Catalogue -> Catalogue`. Run
-`toolsweep factors` to see the levels for your own catalogue.
+`toolsweep factors tools.json suite.jsonl` to see the levels for your own catalogue and suite.
 
 | Factor | What it varies |
 |---|---|
@@ -213,7 +220,9 @@ They are not optional:
    resampled.
 4. N beside every number. `n_items` and `repeats`, on every row.
 5. An MDE, so a null result is interpretable. Below it, this run could not have detected an
-   effect either way, which is not the same as there being none.
+   effect either way, which is not the same as there being none. It is estimated from how much
+   the items differ, so it says `n/a` when they do not differ at all, for example when every
+   answer in every arm is right.
 6. Holm-corrected p-values alongside the raw ones, labelled.
 7. Never a rounded-away CI. `+20.0pp [+8.5, +31.0]`, not `+20.0pp`.
 
@@ -309,7 +318,7 @@ starting points. See [CONTRIBUTING.md](CONTRIBUTING.md).
 ```bash
 git clone https://github.com/jimmyjames177414/toolsweep && cd toolsweep
 uv venv && uv pip install -e ".[dev]"
-uv run pytest -m "not live"     # 272 tests, no network, no API keys
+uv run pytest -m "not live"     # 296 tests, no network, no API keys
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src/
 ```

@@ -84,8 +84,8 @@ StopBench, controlled ablation with honest statistics, applied to tool schemas i
 
 ## 7. What is actually novel
 
-Factorial attribution of tool-selection accuracy to individual schema variables, cross-protocol
-(MCP / OpenAI / Anthropic / raw JSON Schema), with intervals and a control arm.
+One-factor-at-a-time attribution of tool-selection accuracy to individual schema variables,
+cross-protocol (MCP / OpenAI / Anthropic / raw JSON Schema), with intervals and a control arm.
 
 ## 8. What is NOT novel
 
@@ -114,7 +114,7 @@ Banned: "first ever", "revolutionary", "solves tool selection".
   brand elsewhere.
 - Dropped `evaluate` and `optimize` as headline verbs. Both are shipped by better-resourced
   projects. The README must say so by name and point users to them.
-- Kept only the factorial sweep, which is unoccupied.
+- Kept only the controlled one-factor-at-a-time sweep, which is unoccupied.
 
 Positioning line for the README: *"To score your catalogue as-authored, use mcpgrade. To evolve your
 descriptions, use GEPA. Use toolsweep to find out which schema decision is costing you accuracy."*

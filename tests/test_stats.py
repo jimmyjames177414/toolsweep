@@ -1,6 +1,6 @@
 """The statistical contract: control arm, paired interval, Holm, MDE.
 
-These are the rules that separate a factorial sweep from a table of vibes, so they get
+These are the rules that separate a controlled sweep from a table of vibes, so they get
 tested as rules rather than as implementation details.
 """
 
@@ -193,13 +193,23 @@ def test_mde_shrinks_as_n_grows():
     assert large < small
 
 
-def test_mde_is_zero_when_every_item_moved_identically():
-    """Zero variance means any nonzero effect is detectable; that is not infinity."""
-    assert mde([0.25] * 10) == 0.0
+def test_mde_is_not_zero_when_every_item_moved_identically():
+    """No spread means nothing to estimate from, not that any effect would be seen."""
+    assert mde([0.0] * 20) == float("inf")
+    assert mde([2 / 3 - 1 / 3, 1 - 2 / 3] * 5) == float("inf"), "equal but for float rounding"
 
 
 def test_mde_is_infinite_below_two_items():
     assert mde([0.5]) == float("inf")
+
+
+def test_holm_counts_planned_arms_without_a_result_as_one():
+    arm = {"a": 1.0, "b": 1.0, "c": 1.0, "d": 1.0}
+    control = {"a": 0.0, "b": 0.0, "c": 1.0, "d": 0.0}
+    effect = compute_effect("x", arm, control, repeats=1, resamples=100)
+    (corrected,) = apply_holm([effect], planned=3)
+    assert corrected.p_holm == pytest.approx(min(1.0, 3 * effect.p_value))
+    assert apply_holm([effect], planned=1) == apply_holm([effect])
 
 
 def test_significance_requires_both_holm_and_an_interval_excluding_zero():

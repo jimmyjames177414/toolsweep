@@ -1,6 +1,6 @@
 """toolsweep - find out which tool-schema decision is costing your agent accuracy.
 
-A controlled, factorial sweep over tool-schema variables. Vary one decision at a time -
+A controlled sweep over tool-schema variables. Vary one decision at a time -
 the naming scheme, the enum wording, the nesting depth, how many tools you expose -
 against a fixed task suite, and attribute the accuracy change to that decision, with a
 confidence interval and a control arm.

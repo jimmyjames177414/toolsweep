@@ -20,7 +20,11 @@ Three things this module refuses to do:
 from __future__ import annotations
 
 import json
+import math
+import os
 import random
+import re
+import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +37,8 @@ from .catalogue import Catalogue
 from .factors import FactorContext, parse_specs
 from .factors.base import Factor
 from .providers.base import Provider, Request, Response
+from .providers.mock import MockProvider
+from .providers.openai_compatible import ProviderError
 from .score import (
     ArmMetrics,
     ItemScore,
@@ -102,14 +108,37 @@ class SweepResult:
     determinism: str = "stochastic"
     totals: dict[str, int] = field(default_factory=dict)
     paths: cxs.RunPaths | None = None
+    provider: str = ""
+    repeats: int = 0
+    #: Trials a complete arm has: items times repeats.
+    trials_per_arm: int = 0
 
     @property
     def control_metrics(self) -> ArmMetrics:
         return self.metrics[CONTROL_ARM_ID]
 
     @property
+    def mock_trials(self) -> int:
+        """Fresh answers that came from the mock, which is a program and not a model."""
+        fresh = self.calls_made - self.replayed_trials
+        return fresh if self.provider == MockProvider.name else 0
+
+    @property
+    def live_model_calls(self) -> int:
+        return self.calls_made - self.replayed_trials - self.mock_trials
+
+    @property
     def inert_arms(self) -> tuple[Arm, ...]:
         return tuple(a for a in self.arms if a.inert)
+
+    @property
+    def cut_off_arms(self) -> tuple[Arm, ...]:
+        """Arms that ``--max-calls`` stopped before their last trial, or never reached."""
+        return tuple(
+            a
+            for a in self.arms
+            if not a.inert and self.metrics[a.id].n_trials < self.trials_per_arm
+        )
 
 
 # --------------------------------------------------------------------------------------
@@ -329,15 +358,22 @@ def run(
                         if config.max_calls is not None and calls_made >= config.max_calls:
                             truncated = True
                             break
-                        response = provider.complete(request)
+                        try:
+                            response = provider.complete(request)
+                        except ProviderError as exc:
+                            raise ProviderError(
+                                f"{exc}\n{calls_made + resumed:,} trials are kept in "
+                                f"{paths.root}\nTo go on from there, run the same command with "
+                                f"--out {_quoted(str(out_dir))} --experiment-id {_quoted(exp_id)}"
+                            ) from exc
                         cache.put(key, response)
                         calls_made += 1
-                        # A cassette answers without touching a model. Counting a replay
-                        # as a model call would report a run as costing something it did
+                        # A cassette and the mock answer without touching a model. Counting
+                        # either as a model call would report a run as costing something it did
                         # not, and would make the manifest's totals a fiction.
                         if response.cached:
                             replayed += 1
-                        else:
+                        elif descriptor.provider != MockProvider.name:
                             totals["model_calls"] += 1
                     else:
                         response = cached
@@ -417,6 +453,9 @@ def run(
         determinism=determinism,
         totals=totals,
         paths=paths,
+        provider=descriptor.provider,
+        repeats=config.repeats,
+        trials_per_arm=len(config.suite) * config.repeats,
     )
 
     cxs.write_json(
@@ -448,14 +487,17 @@ def run(
 def _effects(
     config: SweepConfig, arms: Sequence[Arm], scores: Mapping[str, Sequence[ItemScore]]
 ) -> tuple[tuple[Effect, ...], float]:
-    control = per_item_accuracy(scores[CONTROL_ARM_ID])
-    if not control:
+    # Suites are usually ordered by topic, so the part of an arm that ran before
+    # --max-calls is not a sample of the rest. An arm that is not complete has no effect.
+    complete = len(config.suite) * config.repeats
+    if len(scores[CONTROL_ARM_ID]) < complete:
         return (), float("inf")
+    control = per_item_accuracy(scores[CONTROL_ARM_ID])
 
     computed: list[Effect] = []
-    worst_mde = 0.0
+    mdes: list[float] = []
     for arm in arms:
-        if arm.is_control or arm.inert or not scores[arm.id]:
+        if arm.is_control or arm.inert or len(scores[arm.id]) < complete:
             continue
         arm_accuracy = per_item_accuracy(scores[arm.id])
         effect = compute_effect(
@@ -469,9 +511,12 @@ def _effects(
         )
         computed.append(effect)
         _, diffs = paired_differences(arm_accuracy, control)
-        worst_mde = max(worst_mde, mde(diffs, confidence=config.confidence))
+        mdes.append(mde(diffs, confidence=config.confidence))
 
-    return apply_holm(computed), worst_mde
+    # The worst of the arms that have one: an arm with no spread has no MDE to compare.
+    worst = max((m for m in mdes if math.isfinite(m)), default=math.inf)
+    planned = sum(1 for arm in arms if not arm.is_control and not arm.inert)
+    return apply_holm(computed, planned=planned), worst
 
 
 def _existing_trials(paths: cxs.RunPaths) -> dict[tuple[str, str, int], Response]:
@@ -521,6 +566,14 @@ def _response_fingerprint(response: Response) -> str:
         "call": None if call is None else [call.name, dict(call.arguments)],
     }
     return json.dumps(payload, sort_keys=True, default=str)
+
+
+def _quoted(value: str, *, windows: bool = os.name == "nt") -> str:
+    """``value`` as one argument that can be pasted into the shell of this system."""
+    if not windows:
+        return shlex.quote(value)
+    # Neither cmd nor PowerShell reads what shlex writes. Double quotes work in both.
+    return value if re.fullmatch(r"[\w.-]+", value) else f'"{value}"'
 
 
 def _temperature(params: Mapping[str, Any]) -> float | None:

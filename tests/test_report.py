@@ -8,6 +8,7 @@ import pytest
 
 from toolsweep.cache import ResponseCache
 from toolsweep.providers import MockConfig, MockProvider
+from toolsweep.providers.base import ModelDescriptor
 from toolsweep.report import (
     format_factor_list,
     render_confusion,
@@ -17,6 +18,7 @@ from toolsweep.report import (
     top_confusions,
 )
 from toolsweep.runner import CONTROL_ARM_ID, SweepConfig, run
+from toolsweep.suite import Suite
 
 CI_PATTERN = re.compile(r"\[\s*[-+]\d+\.\d+,\s*[-+]\d+\.\d+\]")
 
@@ -86,6 +88,25 @@ def test_markdown_states_that_results_do_not_transfer(result):
     assert "do not transfer" in render_markdown(result)
 
 
+def test_a_run_with_every_answer_right_claims_no_mde(crm_catalogue, crm_suite, tmp_path):
+    """Easy items, all right in both arms: the run cannot say how small a gap it would see."""
+    easy = Suite(items=tuple(i for i in crm_suite.items if i.expected_tool == "create_task"))
+    config = SweepConfig(
+        catalogue=crm_catalogue, suite=easy, factor_specs=("naming.synonyms",), repeats=1
+    )
+    provider = MockProvider(config=MockConfig(confusion_rate=0.0))
+    perfect = run(config, provider, ResponseCache(enabled=False), out_dir=tmp_path)
+    assert perfect.effects[0].arm_mean == perfect.effects[0].control_mean == 1.0
+    assert "MDE n/a" in render_table(perfect)
+    assert "MDE: n/a" in render_markdown(perfect)
+    assert report_json(perfect)["mde"] is None
+
+
+def test_an_arm_without_spread_does_not_hide_the_mde_of_the_others(result):
+    assert any(e.ci_low == e.ci_high for e in result.effects), "fixture problem"
+    assert "MDE ≤" in render_table(result)
+
+
 # --------------------------------------------------------------------------------------
 # Inert and unavailable arms are never silently collapsed into "no effect"
 # --------------------------------------------------------------------------------------
@@ -140,7 +161,43 @@ def test_json_report_states_n_beside_the_numbers(result):
 def test_json_report_separates_replays_from_live_model_calls(result):
     trials = report_json(result)["trials"]
     assert trials["replayed_from_cassette"] == 0
-    assert trials["live_model_calls"] > 0
+    assert trials["live_model_calls"] == 0
+    assert trials["answered_by_mock"] == result.calls_made > 0
+
+
+def test_a_mock_run_does_not_claim_model_calls(result):
+    footer = next(line for line in render_table(result).splitlines() if "MDE" in line)
+    assert f"{result.calls_made:,} answered by the mock, no model called" in footer
+    assert "live model calls" not in footer
+    assert footer.endswith("seeded")
+    assert result.totals["model_calls"] == 0
+
+
+def test_a_run_against_a_model_counts_its_live_calls(crm_catalogue, crm_suite, tmp_path):
+    class Model(MockProvider):
+        @property
+        def descriptor(self):
+            return ModelDescriptor(provider="openai-compatible", model="m")
+
+    config = SweepConfig(
+        catalogue=crm_catalogue,
+        suite=crm_suite,
+        factor_specs=("naming.synonyms",),
+        repeats=1,
+        resamples=100,
+    )
+    live = run(config, Model(), ResponseCache(enabled=False), out_dir=tmp_path)
+    assert "(80 live model calls)" in render_table(live)
+    assert live.totals["model_calls"] == 80
+
+
+def test_the_markdown_and_the_footer_agree_that_a_mock_run_is_seeded(result):
+    assert "- determinism: `seeded`" in render_markdown(result)
+
+
+def test_the_markdown_says_which_arms_the_mde_does_not_cover(result):
+    line = next(x for x in render_markdown(result).splitlines() if x.startswith("- MDE:"))
+    assert "an arm whose interval has no width has no MDE" in line
 
 
 # --------------------------------------------------------------------------------------

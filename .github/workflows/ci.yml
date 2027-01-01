@@ -57,13 +57,15 @@ jobs:
       - name: Install
         run: uv sync --python 3.12 --extra dev
 
+      # Without --python, `uv run` follows .python-version (3.10) and builds a new environment
+      # that has no ruff and no mypy in it.
       - name: Ruff
         run: |
-          uv run ruff check .
-          uv run ruff format --check .
+          uv run --python 3.12 ruff check .
+          uv run --python 3.12 ruff format --check .
 
       - name: Mypy
-        run: uv run mypy --strict src/
+        run: uv run --python 3.12 mypy --strict src/
 
   demo:
     name: offline demo

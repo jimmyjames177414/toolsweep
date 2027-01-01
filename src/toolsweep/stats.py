@@ -1,4 +1,4 @@
-"""Paired statistics for factorial sweeps.
+"""Paired statistics for one-factor-at-a-time sweeps.
 
 The rules here are the portfolio's, not this project's, and they are binding:
 
@@ -167,13 +167,15 @@ def mde(diffs: Sequence[float], *, confidence: float = 0.95) -> float:
     Reported so a null result is interpretable: an effect smaller than this would not have
     been detected, whatever the truth. Uses the observed standard deviation of the paired
     differences, so it describes the run that actually happened rather than an assumed one.
+
+    Infinite, shown as "n/a", when every difference is the same: with no spread there is
+    nothing to estimate from. An easy suite that every arm answers perfectly looks like this,
+    and it has not shown that small effects would be seen.
     """
     n = len(diffs)
-    if n < 2:
+    if n < 2 or math.isclose(min(diffs), max(diffs), abs_tol=1e-9):
         return float("inf")
     sd = _stdev(diffs)
-    if sd == 0.0:
-        return 0.0
     z = Z_ALPHA if confidence == 0.95 else _z_two_sided(confidence)
     return (z + Z_POWER) * sd / math.sqrt(n)
 
@@ -211,12 +213,18 @@ def compute_effect(
     )
 
 
-def apply_holm(effects: Sequence[Effect]) -> tuple[Effect, ...]:
-    """Return the same effects with ``p_holm`` corrected across the family."""
+def apply_holm(effects: Sequence[Effect], *, planned: int | None = None) -> tuple[Effect, ...]:
+    """Return the same effects with ``p_holm`` corrected across the family.
+
+    ``planned`` is how many arms the sweep set out to test. An arm without a result yet counts
+    as p = 1. Holm never goes up when one of its p-values goes down, so finishing those arms
+    can lower the numbers returned here but not raise them.
+    """
     from dataclasses import replace
 
-    adjusted = holm([e.p_value for e in effects])
-    return tuple(replace(e, p_holm=a) for e, a in zip(effects, adjusted, strict=True))
+    missing = max(0, (planned or 0) - len(effects))
+    adjusted = holm([e.p_value for e in effects] + [1.0] * missing)
+    return tuple(replace(e, p_holm=a) for e, a in zip(effects, adjusted, strict=False))
 
 
 # --------------------------------------------------------------------------------------
