@@ -14,9 +14,9 @@ marked ``live`` and deselected, and CI runs with no secrets configured at all.
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
-import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from typing import Any, cast
@@ -111,7 +111,9 @@ class OpenAICompatibleProvider(Provider):
                 if not isinstance(raw, dict):
                     raise ProviderError("endpoint returned a non-object response")
                 return cast("dict[str, Any]", raw)
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            except (OSError, http.client.HTTPException, json.JSONDecodeError) as exc:
+                # OSError covers URLError, a timeout and a connection that is reset. urllib
+                # wraps only what fails while it sends; the rest arrives here as it is.
                 last = exc
                 if attempt < self.max_retries:
                     time.sleep(1.5 * (attempt + 1))

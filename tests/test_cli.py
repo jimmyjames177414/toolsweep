@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import http.client
+import io
 import json
 import re
 from pathlib import Path
@@ -222,6 +224,40 @@ def test_report_json_is_valid_json_with_intervals(tmp_path, capsys):
 # --------------------------------------------------------------------------------------
 # Errors are messages and exit codes, not tracebacks
 # --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        ConnectionResetError(104, "Connection reset by peer"),
+        http.client.RemoteDisconnected("Remote end closed connection without response"),
+        http.client.IncompleteRead(b"{"),
+        TimeoutError("timed out"),
+    ],
+    ids=lambda exc: type(exc).__name__,
+)
+@pytest.mark.parametrize("while_reading", [False, True], ids=["on-open", "on-read"])
+def test_a_dropped_connection_names_the_run_folder(
+    dropped, while_reading, tmp_path, capsys, monkeypatch
+):
+    class Reply(io.BytesIO):
+        def read(self, *_):
+            raise dropped
+
+    def urlopen(*_, **__):
+        if while_reading:
+            return Reply()
+        raise dropped
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    command = ["sweep", CATALOGUE, SUITE, "--provider", "openai-compatible", "--model", "m"]
+    command += ["--base-url", "http://localhost:1/v1", "--no-cache", "--out", str(tmp_path)]
+    assert main(command) == 1
+    (folder,) = tmp_path.iterdir()
+    err = capsys.readouterr().err
+    assert "request failed after retries" in err
+    assert f"0 trials are kept in {folder}" in err
 
 
 def test_an_unknown_factor_exits_one_with_a_message(capsys):
