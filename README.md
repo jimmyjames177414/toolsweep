@@ -13,6 +13,10 @@
 
 </div>
 
+https://github.com/user-attachments/assets/8766da0a-667f-438e-8ae2-bcc582ec2257
+
+<p align="center"><sub>89 seconds: thirteen changes to one set of tools, one at a time. Clearer names are worth 20 points to the mock that ships here, and nothing to a small Claude. Both runs are real; the voices are computer-made.</sub></p>
+
 ---
 
 You expose `get_customer`, `find_customer`, `search_customer` and `lookup_customer`. All four
