@@ -83,6 +83,7 @@ def _cut_off_block(result: SweepResult) -> list[str]:
         "",
         "CUT OFF BY --max-calls (not complete, so no effect is reported)",
         *(f"  {line}" for line in _cut_off_lines(result)),
+        *(["  p(Holm) counts each of these arms as p = 1"] if result.effects else []),
     ]
 
 
@@ -326,13 +327,23 @@ def render_markdown(result: SweepResult, *, command: str = "") -> str:
         "",
         "- Effects are **paired by item** against the control arm and bootstrapped over "
         "items, not over trials.",
-        "- `p (Holm)` is corrected across every arm in this run; `p (raw)` is not. Use Holm.",
+        f"- `p (Holm)` is corrected across {_holm_family(result)}; `p (raw)` is not. Use Holm.",
         "- An effect whose CI spans zero is **not** evidence of no effect. Compare it to "
         "the MDE above: below that, this run could not have detected it either way.",
         "- Results are specific to this model, this catalogue and this suite. They do not "
         "transfer, and toolsweep does not claim they do.",
     ]
     return "\n".join(lines) + "\n"
+
+
+def _holm_family(result: SweepResult) -> str:
+    if not result.cut_off_arms:
+        return "every arm in this run"
+    planned = sum(1 for arm in result.arms if not arm.is_control and not arm.inert)
+    return (
+        f"all {planned} arms this run planned, not only the {len(result.effects)} that finished "
+        f"(the others count as p = 1, so going on with the run can lower it but not raise it)"
+    )
 
 
 def _pct(value: float) -> str:

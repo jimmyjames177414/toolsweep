@@ -204,6 +204,39 @@ def test_an_arm_that_was_cut_off_reports_no_effect(crm_catalogue, crm_suite, tmp
     assert not whole.cut_off_arms
 
 
+def test_a_cut_off_run_corrects_p_over_every_planned_arm(crm_catalogue, crm_suite, tmp_path):
+    """Otherwise an arm looks surer before the run is complete than after it."""
+    from toolsweep.report import render_markdown, render_table
+
+    specs = {"factor_specs": ("naming.synonyms", "naming.scheme"), "repeats": 1}
+    provider = make_provider(crm_suite)
+    cut = run(
+        make_config(crm_catalogue, crm_suite, max_calls=2 * len(crm_suite), **specs),
+        provider,
+        ResponseCache(enabled=False),
+        out_dir=tmp_path,
+    )
+    (effect,) = cut.effects
+    planned = len(cut.cut_off_arms) + 1
+    assert planned == 4
+    assert effect.p_value < 0.25, "fixture problem"
+    assert effect.p_holm == pytest.approx(planned * effect.p_value)
+    assert "p(Holm) counts each of these arms as p = 1" in render_table(cut)
+    assert "corrected across all 4 arms this run planned, not only the 1" in render_markdown(cut)
+
+    whole = run(
+        make_config(crm_catalogue, crm_suite, **specs),
+        provider,
+        ResponseCache(enabled=False),
+        out_dir=tmp_path,
+        experiment_id=cut.experiment_id,
+    )
+    assert whole.effects[0].p_value == effect.p_value
+    assert whole.effects[0].p_holm <= effect.p_holm
+    assert "corrected across every arm in this run" in render_markdown(whole)
+    assert "as p = 1" not in render_table(whole)
+
+
 def test_a_control_that_was_cut_off_reports_no_accuracy(crm_catalogue, crm_suite, tmp_path):
     from toolsweep.report import render_table
 

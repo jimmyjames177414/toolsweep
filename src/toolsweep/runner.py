@@ -511,7 +511,9 @@ def _effects(
         mdes.append(mde(diffs, confidence=config.confidence))
 
     # The worst of the arms that have one: an arm with no spread has no MDE to compare.
-    return apply_holm(computed), max((m for m in mdes if math.isfinite(m)), default=math.inf)
+    worst = max((m for m in mdes if math.isfinite(m)), default=math.inf)
+    planned = sum(1 for arm in arms if not arm.is_control and not arm.inert)
+    return apply_holm(computed, planned=planned), worst
 
 
 def _existing_trials(paths: cxs.RunPaths) -> dict[tuple[str, str, int], Response]:

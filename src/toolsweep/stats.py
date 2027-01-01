@@ -213,12 +213,18 @@ def compute_effect(
     )
 
 
-def apply_holm(effects: Sequence[Effect]) -> tuple[Effect, ...]:
-    """Return the same effects with ``p_holm`` corrected across the family."""
+def apply_holm(effects: Sequence[Effect], *, planned: int | None = None) -> tuple[Effect, ...]:
+    """Return the same effects with ``p_holm`` corrected across the family.
+
+    ``planned`` is how many arms the sweep set out to test. An arm without a result yet counts
+    as p = 1. Holm never goes up when one of its p-values goes down, so finishing those arms
+    can lower the numbers returned here but not raise them.
+    """
     from dataclasses import replace
 
-    adjusted = holm([e.p_value for e in effects])
-    return tuple(replace(e, p_holm=a) for e, a in zip(effects, adjusted, strict=True))
+    missing = max(0, (planned or 0) - len(effects))
+    adjusted = holm([e.p_value for e in effects] + [1.0] * missing)
+    return tuple(replace(e, p_holm=a) for e, a in zip(effects, adjusted, strict=False))
 
 
 # --------------------------------------------------------------------------------------
