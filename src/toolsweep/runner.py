@@ -21,7 +21,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
+import re
+import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -361,7 +364,7 @@ def run(
                             raise ProviderError(
                                 f"{exc}\n{calls_made + resumed:,} trials are kept in "
                                 f"{paths.root}\nTo go on from there, run the same command with "
-                                f"--out {out_dir} --experiment-id {exp_id}"
+                                f"--out {_quoted(str(out_dir))} --experiment-id {_quoted(exp_id)}"
                             ) from exc
                         cache.put(key, response)
                         calls_made += 1
@@ -563,6 +566,14 @@ def _response_fingerprint(response: Response) -> str:
         "call": None if call is None else [call.name, dict(call.arguments)],
     }
     return json.dumps(payload, sort_keys=True, default=str)
+
+
+def _quoted(value: str, *, windows: bool = os.name == "nt") -> str:
+    """``value`` as one argument that can be pasted into the shell of this system."""
+    if not windows:
+        return shlex.quote(value)
+    # Neither cmd nor PowerShell reads what shlex writes. Double quotes work in both.
+    return value if re.fullmatch(r"[\w.-]+", value) else f'"{value}"'
 
 
 def _temperature(params: Mapping[str, Any]) -> float | None:

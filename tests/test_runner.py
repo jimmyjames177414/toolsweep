@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shlex
+
 import pytest
 
 from toolsweep import cxs
@@ -10,6 +12,7 @@ from toolsweep.providers import MockConfig, MockProvider, ProviderError
 from toolsweep.runner import (
     CONTROL_ARM_ID,
     SweepConfig,
+    _quoted,
     build_arms,
     plan,
     run,
@@ -289,7 +292,7 @@ def test_a_model_that_stops_answering_names_the_run_to_go_on_with(
 
     (folder,) = tmp_path.iterdir()
     assert f"5 trials are kept in {folder}" in str(stopped.value)
-    assert f"--out {tmp_path} --experiment-id {folder.name}" in str(stopped.value)
+    assert f"--out {_quoted(str(tmp_path))} --experiment-id {folder.name}" in str(stopped.value)
 
     resumed = run(
         config,
@@ -300,6 +303,29 @@ def test_a_model_that_stops_answering_names_the_run_to_go_on_with(
     )
     assert resumed.resumed_trials == 5
     assert not resumed.cut_off_arms
+
+
+def test_the_command_to_go_on_with_survives_a_folder_with_a_space(
+    crm_catalogue, crm_suite, tmp_path
+):
+    class Dead(MockProvider):
+        def complete(self, request):
+            raise ProviderError("no answer")
+
+    out_dir = tmp_path / "my runs"
+    config = make_config(crm_catalogue, crm_suite)
+    with pytest.raises(ProviderError) as stopped:
+        run(config, Dead(), ResponseCache(enabled=False), out_dir=out_dir, experiment_id="a b")
+    command = str(stopped.value).partition("with --out ")[2]
+    assert command in (f'"{out_dir}" --experiment-id "a b"', f"'{out_dir}' --experiment-id 'a b'")
+
+
+def test_arguments_are_quoted_for_the_shell_of_the_system():
+    assert shlex.split(_quoted("/home/o'neil/my runs", windows=False)) == ["/home/o'neil/my runs"]
+    assert _quoted("results", windows=False) == "results"
+    # Single quotes mean nothing to cmd.
+    assert _quoted(r"C:\Users\Jo Doe\out", windows=True) == r'"C:\Users\Jo Doe\out"'
+    assert _quoted("results", windows=True) == "results"
 
 
 def test_resume_reproduces_the_same_effects(crm_catalogue, crm_suite, tmp_path):
