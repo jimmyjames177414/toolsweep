@@ -139,6 +139,11 @@ def _unavailable_block(result: SweepResult) -> list[str]:
     return lines
 
 
+def _determinism(result: SweepResult) -> str:
+    # The mock's answers differ between repeats, as a model's would, but they are seeded.
+    return "seeded" if result.provider == MockProvider.name else result.determinism
+
+
 def _footer(result: SweepResult) -> str:
     control = result.metrics[CONTROL_ARM_ID]
     trials = result.calls_made + result.cache_hits + result.resumed_trials
@@ -155,12 +160,10 @@ def _footer(result: SweepResult) -> str:
         (result.resumed_trials, "resumed"),
     ]
     breakdown = ", ".join(f"{count:,} {label}" for count, label in parts if count)
-    # The mock's answers differ between repeats, as a model's would, but they are seeded.
-    determinism = "seeded" if result.provider == MockProvider.name else result.determinism
     return (
         f"{control.n_items} items · {result.repeats} repeats"
         f" · {trials:,} trials ({breakdown or 'nothing run'})"
-        f" · MDE {mde_text} · {determinism}"
+        f" · MDE {mde_text} · {_determinism(result)}"
     )
 
 
@@ -287,8 +290,9 @@ def render_markdown(result: SweepResult, *, command: str = "") -> str:
         f"# toolsweep run `{result.experiment_id}`",
         "",
         f"- **{control.n_items} items**, **{result.repeats} repeats**",
-        f"- determinism: `{result.determinism}`",
-        f"- MDE: {'n/a' if result.mde == float('inf') else f'{result.mde * 100:.1f}pp'}",
+        f"- determinism: `{_determinism(result)}`",
+        f"- MDE: {'n/a' if result.mde == float('inf') else f'{result.mde * 100:.1f}pp'}"
+        " (an arm whose interval has no width has no MDE and is not covered by this)",
     ]
     if command:
         lines.append(f"- command: `{command}`")

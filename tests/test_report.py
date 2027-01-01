@@ -191,6 +191,15 @@ def test_a_run_against_a_model_counts_its_live_calls(crm_catalogue, crm_suite, t
     assert live.totals["model_calls"] == 80
 
 
+def test_the_markdown_and_the_footer_agree_that_a_mock_run_is_seeded(result):
+    assert "- determinism: `seeded`" in render_markdown(result)
+
+
+def test_the_markdown_says_which_arms_the_mde_does_not_cover(result):
+    line = next(x for x in render_markdown(result).splitlines() if x.startswith("- MDE:"))
+    assert "an arm whose interval has no width has no MDE" in line
+
+
 # --------------------------------------------------------------------------------------
 # Confusion matrix
 # --------------------------------------------------------------------------------------
