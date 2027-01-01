@@ -10,15 +10,21 @@ All notable changes to this project are documented here. The format follows
 
 - A run cut off by `--max-calls` no longer reports an effect for an arm it did not finish. It
   compared the first items of that arm with the control over all of them. Cut-off arms, and arms
-  that were never reached, are listed with how many trials they ran.
+  that were never reached, are listed with how many trials they ran. `p(Holm)` is corrected over
+  every arm that was planned, with p = 1 for those, and not only over the arms that finished.
+- When the control itself was cut off, its confusions say so. With no control trial at all the
+  report no longer says that every one was right.
+- Reports of cut-off runs that an older version saved stay as they were written. Run the same
+  command with the same `--out` and `--experiment-id` to write one again. With `--max-calls 0`
+  that calls no model.
 - The MDE is `n/a`, not 0.0pp, when the paired differences do not vary, for example when every
   answer is right.
 - A run with the mock says that the mock answered, not "live model calls", and that it is seeded.
-  `report.json` has `trials.answered_by_mock`.
+  `report.json` has `trials.answered_by_mock`. `report.md` says seeded too.
 - `toolsweep factors` takes the suite as a second argument and lists the `catalogue.size` levels
   the sweep uses. Without it, it says that they depend on the suite.
-- When the model's address stops answering, the error names the run folder and the
-  `--experiment-id` to go on with.
+- When the model's address stops answering, or drops the connection, the error names the run
+  folder and the `--experiment-id` to go on with, quoted so that it can be pasted.
 - The sweep is called what it is: one factor at a time, not factorial.
 
 ## [0.1.0] - 2026-09-02

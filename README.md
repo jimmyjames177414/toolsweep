@@ -314,7 +314,7 @@ starting points. See [CONTRIBUTING.md](CONTRIBUTING.md).
 ```bash
 git clone https://github.com/jimmyjames177414/toolsweep && cd toolsweep
 uv venv && uv pip install -e ".[dev]"
-uv run pytest -m "not live"     # 280 tests, no network, no API keys
+uv run pytest -m "not live"     # 296 tests, no network, no API keys
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src/
 ```
